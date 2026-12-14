@@ -4,6 +4,7 @@ package scan
 import (
 	"cmp"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -18,6 +19,7 @@ const (
 	Cloud          // cloud-only placeholder, takes no local space
 	Hardlink       // extra name of a file already counted elsewhere
 	Virtual        // the "This PC" node that groups drives
+	Mount          // another drive mounted here, listed on its own
 )
 
 // Node is one file or folder. Folder sizes include everything below them.
@@ -107,6 +109,52 @@ func Replace(old, fresh *Node) {
 	of, od := old.counts()
 	nf, nd := fresh.counts()
 	p.adjust(fresh.Size-old.Size, fresh.Logical-old.Logical, nf-of, nd-od)
+}
+
+// Find returns the node at path, as given by Node.Path.
+func Find(root *Node, path string) *Node {
+	tops := []*Node{root}
+	if root.Flags&Virtual != 0 {
+		if path == "" {
+			return root
+		}
+		tops = root.Children
+	}
+	// With nested mounts several tops match, and the longest one owns the path.
+	var best *Node
+	for _, top := range tops {
+		if samePath(path, top.Name) {
+			return top
+		}
+		prefix := strings.TrimSuffix(top.Name, separator) + separator
+		if len(path) > len(prefix) && samePath(path[:len(prefix)], prefix) &&
+			(best == nil || len(top.Name) > len(best.Name)) {
+			best = top
+		}
+	}
+	if best == nil {
+		return nil
+	}
+	n := best
+	prefix := strings.TrimSuffix(best.Name, separator) + separator
+parts:
+	for _, part := range strings.Split(path[len(prefix):], separator) {
+		for _, c := range n.Children {
+			if c.Name == part {
+				n = c
+				continue parts
+			}
+		}
+		return nil
+	}
+	return n
+}
+
+func samePath(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }
 
 // SortKey selects the order of children.

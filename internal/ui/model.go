@@ -3,16 +3,15 @@ package ui
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"sizetree/internal/remove"
 	"sizetree/internal/scan"
+	"sizetree/internal/shell"
 )
 
 type mode int
@@ -46,7 +45,7 @@ type Model struct {
 	cancel context.CancelFunc
 	start  time.Time
 	took   time.Duration
-	drives map[string]scan.Drive
+	drives []scan.Drive
 
 	open   map[*scan.Node]bool
 	marked map[*scan.Node]bool
@@ -230,10 +229,7 @@ func (m *Model) finishScan(msg scanDone) {
 }
 
 func (m *Model) loadDrives() {
-	m.drives = map[string]scan.Drive{}
-	for _, d := range scan.Drives(true) {
-		m.drives[strings.ToUpper(d.Root)] = d
-	}
+	m.drives = scan.Drives(true)
 }
 
 // forget drops marks and open state for n and everything under it.
@@ -441,7 +437,7 @@ func (m *Model) browseKey(s string) tea.Cmd {
 		m.askDelete(true)
 	case "o":
 		if n != nil && n.Path() != "" {
-			reveal(n.Path())
+			shell.Reveal(n.Path())
 		}
 	case "r":
 		if m.refreshing {
@@ -463,14 +459,6 @@ func (m *Model) browseKey(s string) tea.Cmd {
 		return m.startScan(n)
 	}
 	return nil
-}
-
-func reveal(path string) {
-	cmd := exec.Command("explorer.exe")
-	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `explorer.exe /select,"` + path + `"`}
-	if cmd.Start() == nil {
-		go cmd.Wait()
-	}
 }
 
 // selection returns the marked items, or the one under the cursor, leaving out
@@ -497,7 +485,7 @@ func (m *Model) selection() []*scan.Node {
 
 func (m *Model) askDelete(permanent bool) {
 	if permanent && m.stale {
-		m.status = "D waits for the fresh scan. d (Recycle Bin) works now"
+		m.status = "D waits for the fresh scan. d (" + remove.BinName + ") works now"
 		return
 	}
 	m.targets, m.refused = nil, nil
@@ -606,7 +594,7 @@ func (m *Model) finishDelete(d deleteDone) tea.Cmd {
 	m.rebuild()
 	m.cursor = at
 
-	verb := "Moved %d item(s), %s, to the Recycle Bin. Empty it to free the space"
+	verb := "Moved %d item(s), %s, to the " + remove.BinName + ". Empty it to free the space"
 	if m.permanent {
 		verb = "Permanently deleted %d item(s), %s"
 	}

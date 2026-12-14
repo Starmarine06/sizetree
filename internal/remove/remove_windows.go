@@ -5,8 +5,6 @@ package remove
 import (
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"runtime"
 	"unicode/utf16"
@@ -37,6 +35,9 @@ const (
 	fofNoErrorUI       = 0x0400
 	fofWantNukeWarning = 0x4000 // ask before destroying what will not fit in the bin
 )
+
+// BinName is what this system calls the place Recycle moves things to.
+const BinName = "Recycle Bin"
 
 // Recycle moves path to the Recycle Bin.
 func Recycle(path string) error {
@@ -76,20 +77,4 @@ func Recycle(path string) error {
 		return errors.New("item is still there")
 	}
 	return nil
-}
-
-// Permanent deletes path for good. Junctions and symlinks are removed without
-// touching what they point to.
-func Permanent(path string) error {
-	path = filepath.Clean(path)
-	if err := Check(path); err != nil {
-		return err
-	}
-	return os.RemoveAll(path)
-}
-
-// Exists reports whether something is still at path.
-func Exists(path string) bool {
-	_, err := os.Lstat(path)
-	return !errors.Is(err, fs.ErrNotExist)
 }

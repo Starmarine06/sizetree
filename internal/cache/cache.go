@@ -137,7 +137,7 @@ func Load(file string) (*scan.Node, time.Time, error) {
 		// Names below a drive or scan root are single path parts. Anything else
 		// could point a delete somewhere unexpected.
 		if parent != nil && (n.Flags&scan.Virtual != 0 || parent.Flags&scan.Virtual == 0 &&
-			(n.Name == "" || n.Name == "." || n.Name == ".." || strings.ContainsAny(n.Name, `\/`))) {
+			(n.Name == "" || n.Name == "." || n.Name == ".." || strings.ContainsRune(n.Name, '/') || strings.ContainsRune(n.Name, filepath.Separator))) {
 			bad = errCorrupt
 		}
 		count := get()

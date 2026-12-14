@@ -2,12 +2,6 @@ package scan
 
 import "golang.org/x/sys/windows"
 
-// Drive is a mounted volume with a drive letter.
-type Drive struct {
-	Root        string // like C:\
-	Total, Free uint64
-}
-
 // Drives lists local drives. Network drives are included only when asked.
 func Drives(network bool) []Drive {
 	mask, err := windows.GetLogicalDrives()

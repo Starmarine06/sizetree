@@ -60,7 +60,7 @@ func TestRoundTripAndDamage(t *testing.T) {
 
 func TestRejectsPathsInNames(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "scan.szt")
-	for _, name := range []string{"..", ".", "", `a\b`, "a/b"} {
+	for _, name := range []string{"..", ".", "", "a" + string(filepath.Separator) + "b", "a/b"} {
 		root := &scan.Node{Name: `C:\x`, Flags: scan.Dir}
 		root.Children = []*scan.Node{{Name: name, Parent: root}}
 		if err := Save(file, root, time.Now()); err != nil {

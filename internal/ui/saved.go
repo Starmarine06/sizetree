@@ -4,7 +4,6 @@ package ui
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -98,7 +97,7 @@ func (m *Model) finishRefresh(msg scanDone) {
 	m.root = msg.node
 	// Things deleted while the scan ran may still be in its result.
 	for _, p := range m.removed {
-		if n := find(m.root, p); n != nil && !remove.Exists(p) {
+		if n := scan.Find(m.root, p); n != nil && !remove.Exists(p) {
 			n.Detach()
 		}
 	}
@@ -107,7 +106,7 @@ func (m *Model) finishRefresh(msg scanDone) {
 	nodes := func(list []string) map[*scan.Node]bool {
 		set := map[*scan.Node]bool{}
 		for _, p := range list {
-			if n := find(m.root, p); n != nil {
+			if n := scan.Find(m.root, p); n != nil {
 				set[n] = true
 			}
 		}
@@ -120,7 +119,7 @@ func (m *Model) finishRefresh(msg scanDone) {
 	m.rows = m.rows[:0]
 	m.rebuild()
 	m.cursor = at
-	if n := find(m.root, current); n != nil {
+	if n := scan.Find(m.root, current); n != nil {
 		for i, r := range m.rows {
 			if r.node == n {
 				m.cursor = i
@@ -133,39 +132,6 @@ func (m *Model) finishRefresh(msg scanDone) {
 	m.loadDrives()
 	m.status = fmt.Sprintf("Sizes are up to date (scan took %s)", time.Since(m.start).Round(10*time.Millisecond))
 	m.saveNow()
-}
-
-// find returns the node at path, as given by Node.Path.
-func find(root *scan.Node, path string) *scan.Node {
-	tops := []*scan.Node{root}
-	if root.Flags&scan.Virtual != 0 {
-		if path == "" {
-			return root
-		}
-		tops = root.Children
-	}
-	for _, top := range tops {
-		if strings.EqualFold(path, top.Name) {
-			return top
-		}
-		prefix := strings.TrimSuffix(top.Name, `\`) + `\`
-		if len(path) <= len(prefix) || !strings.EqualFold(path[:len(prefix)], prefix) {
-			continue
-		}
-		n := top
-	parts:
-		for _, part := range strings.Split(path[len(prefix):], `\`) {
-			for _, c := range n.Children {
-				if c.Name == part {
-					n = c
-					continue parts
-				}
-			}
-			return nil
-		}
-		return n
-	}
-	return nil
 }
 
 // savedNote says how old the tree on screen is.

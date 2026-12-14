@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"sizetree/internal/cache"
+	"sizetree/internal/gui"
 	"sizetree/internal/scan"
 	"sizetree/internal/ui"
 )
@@ -39,6 +41,7 @@ func run() error {
 	top := flag.Int("top", 10, "items per folder shown by -print and -json (0 = all)")
 	network := flag.Bool("network", false, "include network drives when scanning all")
 	fresh := flag.Bool("fresh", false, "do not show the saved scan while scanning")
+	terminal := flag.Bool("tui", false, "use the terminal interface instead of the window")
 	flag.Parse()
 
 	roots := flag.Args()
@@ -78,8 +81,16 @@ func run() error {
 		return nil
 	}
 
+	file, err := cache.File(roots)
+	if err != nil {
+		file = "" // nowhere to keep a scan, carry on without
+	}
+	if !*terminal && gui.Available {
+		ownConsole()
+		return gui.Run(roots, file, !*fresh)
+	}
 	model := ui.New(roots)
-	if file, err := cache.File(roots); err == nil {
+	if file != "" {
 		model = model.Cache(file, !*fresh)
 	}
 	final, err := tea.NewProgram(model, tea.WithAltScreen()).Run()
@@ -105,8 +116,8 @@ func shown(n *scan.Node, top int) (kids []*scan.Node, hidden int) {
 
 func tree(w io.Writer, n *scan.Node, lead, childLead string, depth, top int) {
 	name := ui.Clean(n.Name)
-	if n.IsDir() && n.Flags&scan.Virtual == 0 && !strings.HasSuffix(name, `\`) {
-		name += `\`
+	if n.IsDir() && n.Flags&scan.Virtual == 0 && !strings.HasSuffix(name, string(filepath.Separator)) {
+		name += string(filepath.Separator)
 	}
 	fmt.Fprintf(w, "%s%s  %s\n", lead, name, ui.Size(n.Size))
 	if depth <= 0 {

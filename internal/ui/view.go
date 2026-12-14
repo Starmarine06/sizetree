@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -70,11 +71,7 @@ func (m Model) header() string {
 	for n.Parent != nil && n.Parent.Flags&scan.Virtual == 0 {
 		n = n.Parent
 	}
-	root := n.Path()
-	if len(root) > 3 {
-		root = root[:min(len(root), 3)]
-	}
-	d, ok := m.drives[strings.ToUpper(root)]
+	d, ok := scan.DriveOf(m.drives, n.Path())
 	if !ok {
 		return dim.Render(fmt.Sprintf("total %s", Size(m.root.Size)))
 	}
@@ -162,14 +159,14 @@ func (m Model) rowView(i int) string {
 	if m.list != "" {
 		name = Clean(n.Path())
 	}
-	if n.IsDir() && !strings.HasSuffix(name, `\`) && n.Flags&scan.Virtual == 0 {
-		name += `\`
+	if n.IsDir() && !strings.HasSuffix(name, string(filepath.Separator)) && n.Flags&scan.Virtual == 0 {
+		name += string(filepath.Separator)
 	}
 	var tags []string
 	for _, t := range []struct {
 		flag scan.Flags
 		text string
-	}{{scan.Link, "link"}, {scan.Denied, "denied"}, {scan.Cloud, "cloud"}, {scan.Hardlink, "hardlink"}} {
+	}{{scan.Link, "link"}, {scan.Denied, "denied"}, {scan.Cloud, "cloud"}, {scan.Hardlink, "hardlink"}, {scan.Mount, "other drive"}} {
 		if n.Flags&t.flag != 0 {
 			tags = append(tags, t.text)
 		}
@@ -196,7 +193,7 @@ func (m Model) rowView(i int) string {
 }
 
 func (m Model) confirmView() []string {
-	head := title.Render("Move to the Recycle Bin?")
+	head := title.Render("Move to the " + remove.BinName + "?")
 	if m.permanent {
 		head = danger.Render("PERMANENTLY DELETE? This cannot be undone.")
 	}
@@ -256,9 +253,9 @@ const help = `sizetree keys
   Enter on a list result shows it in the tree. Esc goes back.
 
   space           mark several      Esc              clear marks
-  d               move to Recycle Bin
+  d               move to the Recycle Bin or Trash
   D               delete permanently (type "delete")
-  o               show in Explorer
+  o               show in the file manager
   r               rescan the selected folder
   e               folders that could not be read
   q               quit
