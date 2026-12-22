@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"sizetree/internal/remove"
+	"github.com/Starmarine06/sizetree/internal/remove"
 )
 
 func write(t *testing.T, path string, size int) {
@@ -97,5 +97,31 @@ func TestSessionSavedScan(t *testing.T) {
 	step()
 	if s.stale || s.scanning || s.node(gone) != nil || s.root.Size != 1<<20 {
 		t.Fatalf("deleted file came back: stale %v size %d %s", s.stale, s.root.Size, s.status)
+	}
+}
+
+func TestSessionSearchAndDelete(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "a", "report.pdf"), 1<<20)
+	s, step := queued([]string{dir}, "", false)
+	s.start()
+	step()
+	s.search("repo", time.Hour) // replaced before it runs
+	s.search("report", 0)
+	step()
+	if s.searching || len(s.result.Nodes) != 1 {
+		t.Fatal("search found", s.result.Nodes)
+	}
+	s.search("report", time.Hour)
+	req, why := s.ask(s.result.Nodes[0].Path(), true)
+	if why != "" {
+		t.Fatal(why)
+	}
+	s.delete(req)
+	step()
+	s.search("report", 0)
+	step()
+	if len(s.result.Nodes) != 0 {
+		t.Fatal("deleted file still found")
 	}
 }

@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"sizetree/internal/cache"
-	"sizetree/internal/remove"
-	"sizetree/internal/scan"
-	"sizetree/internal/ui"
+	"github.com/Starmarine06/sizetree/internal/cache"
+	"github.com/Starmarine06/sizetree/internal/remove"
+	"github.com/Starmarine06/sizetree/internal/scan"
+	"github.com/Starmarine06/sizetree/internal/ui"
 )
 
 // childLimit caps the rows listed under one folder. Items are sorted, so the
@@ -45,19 +45,72 @@ type session struct {
 	failed  []string
 	sortKey scan.SortKey
 
+	result    scan.Result // what the last search found
+	searching bool
+	searched  func() // result is different
+	halt      func() // stops the search that is running
+	latest    int    // numbers the searches, so old ones are ignored
+
 	index map[string]*scan.Node // path to node, filled as folders are listed
 	kids  map[string][]string   // sorted child paths per folder
 }
 
 func newSession(roots []string, cacheFile string, showSaved bool) *session {
 	s := &session{roots: roots, cacheFile: cacheFile, showSaved: showSaved,
-		marked: map[string]bool{}, post: func(f func()) { f() }, changed: func() {}}
+		marked: map[string]bool{}, post: func(f func()) { f() }, changed: func() {},
+		searched: func() {}, halt: func() {}}
 	s.reset()
 	return s
 }
 
 func (s *session) reset() {
 	s.index, s.kids = map[string]*scan.Node{}, map[string][]string{}
+}
+
+// search looks for text in the background after a pause, so that typing does
+// not start a search for every letter. It replaces any search still going.
+func (s *session) search(text string, pause time.Duration) {
+	s.stopSearch()
+	if s.root == nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	s.halt = func() {
+		cancel()
+		<-done
+	}
+	s.searching = true
+	root, id := s.root, s.latest
+	go func() {
+		var res scan.Result
+		select {
+		case <-ctx.Done():
+		case <-time.After(pause):
+			res = scan.Search(ctx, root, scan.ParseQuery(text, time.Now()), listLimit)
+		}
+		stopped := ctx.Err() != nil
+		close(done)
+		if stopped {
+			return
+		}
+		s.post(func() {
+			if id != s.latest {
+				return
+			}
+			s.result, s.searching = res, false
+			s.searched()
+		})
+	}()
+}
+
+// stopSearch ends the running search and waits for it, after which the tree may
+// be changed.
+func (s *session) stopSearch() {
+	s.latest++
+	s.searching = false
+	s.halt()
+	s.halt = func() {}
 }
 
 func (s *session) start() {
@@ -156,6 +209,7 @@ func (s *session) save() {
 }
 
 func (s *session) close() {
+	s.stopSearch()
 	if s.cancel != nil {
 		s.cancel()
 	}
@@ -353,6 +407,7 @@ func (s *session) delete(req request) {
 
 func (s *session) deleted(req request, gone, errs []string, partial bool) {
 	var freed int64
+	s.stopSearch() // it reads the tree this is about to change
 	for _, p := range gone {
 		if s.stale || s.scanning {
 			s.removed = append(s.removed, p)

@@ -10,6 +10,8 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+
+	"github.com/Starmarine06/sizetree/internal/treemap"
 )
 
 // Set SIZETREE_SHOTS to a folder to keep pictures of the window.
@@ -22,6 +24,7 @@ func TestView(t *testing.T) {
 
 	a := test.NewApp()
 	defer a.Quit()
+	a.Settings().SetTheme(newTheme())
 	win := test.NewWindow(nil)
 	defer win.Close()
 	win.Resize(fyne.NewSize(1100, 500))
@@ -91,6 +94,7 @@ func TestView(t *testing.T) {
 	}
 
 	v.showList("")
+	step()
 	if len(v.found) != 4 || v.found[0].Name != "world.pak" {
 		t.Fatal("largest files wrong", len(v.found))
 	}
@@ -98,5 +102,51 @@ func TestView(t *testing.T) {
 	v.jump(v.found[0].Path())
 	if v.listing || v.selected != v.found[0].Path() {
 		t.Fatal("did not jump to the file")
+	}
+
+	// Typing searches without Enter, and emptying the box goes back.
+	v.search.SetText("pak textur")
+	step()
+	if !v.listing || len(v.found) != 1 || v.found[0].Name != "textures.pak" {
+		t.Fatal("typed search wrong", len(v.found))
+	}
+	shoot("search")
+	v.search.SetText("")
+	if v.listing {
+		t.Fatal("empty box kept the results")
+	}
+	v.kind.SetSelected("video")
+	step()
+	if len(v.found) != 1 || v.found[0].Name != "clip.mp4" {
+		t.Fatal("type filter wrong", len(v.found))
+	}
+
+	v.showMap()
+	v.selected = ""
+	v.mapAt = top
+	v.drawMap()
+	win.Resize(fyne.NewSize(1100, 500))
+	if v.listing || len(v.blocks.cells) < 6 || len(v.legend.Objects) != 3 {
+		t.Fatal("map wrong", len(v.blocks.cells), len(v.legend.Objects))
+	}
+	shoot("map")
+	var pak treemap.Cell
+	for _, c := range v.blocks.cells {
+		if c.Node.Name == "world.pak" {
+			pak = c
+		}
+	}
+	middle := fyne.NewPos(pak.X+pak.W/2, pak.Y+pak.H/2)
+	v.blocks.Tapped(&fyne.PointEvent{Position: middle})
+	if filepath.Base(v.selected) != "world.pak" {
+		t.Fatal("click selected", v.selected)
+	}
+	v.blocks.DoubleTapped(&fyne.PointEvent{Position: middle})
+	if v.mapAt != games {
+		t.Fatal("did not open the folder", v.mapAt)
+	}
+	v.key(&fyne.KeyEvent{Name: fyne.KeyBackspace})
+	if v.mapAt != top {
+		t.Fatal("did not go up", v.mapAt)
 	}
 }

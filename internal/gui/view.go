@@ -3,8 +3,11 @@
 package gui
 
 import (
+	"cmp"
 	"fmt"
 	"image/color"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,41 +16,69 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
-	"sizetree/internal/remove"
-	"sizetree/internal/scan"
-	"sizetree/internal/shell"
-	"sizetree/internal/ui"
+	"github.com/Starmarine06/sizetree/internal/remove"
+	"github.com/Starmarine06/sizetree/internal/scan"
+	"github.com/Starmarine06/sizetree/internal/shell"
+	"github.com/Starmarine06/sizetree/internal/ui"
 )
 
 const listLimit = 500
+
+// typingPause is how long the search box must be quiet before searching.
+const typingPause = 120 * time.Millisecond
+
+var (
+	typeChoices = []string{"All types", "video", "image", "audio", "archive", "game", "document", "code", "program", "other", "folder"}
+	sizeChoices = []string{"Any size", ">10 MB", ">100 MB", ">1 GB", ">10 GB"}
+)
 
 type view struct {
 	s   *session
 	win fyne.Window
 
-	tree   *keyTree
-	list   *keyList
-	body   *fyne.Container
-	search *widget.Entry
-	drives *widget.Label
-	status *widget.Label
+	tree    *keyTree
+	list    *keyList
+	blocks  *mapView
+	mapPane *fyne.Container
+	legend  *fyne.Container
+	crumbs  *widget.Label
+	about   *widget.Label // the block under the pointer
+	body    *fyne.Container
+	columns *fyne.Container
+	drives  *fyne.Container
+	header  *fyne.Container // everything above the results
+	search  *searchEntry
+	kind    *widget.Select
+	atLeast *widget.Select
+	matches *widget.Label
+	status  *widget.Label
 
 	trash, erase, rescan *widget.Button
 
 	selected string // path of the highlighted row
 	found    []*scan.Node
-	listing  bool
+	listing  bool // search results are showing
+	mapping  bool // the map, not the tree, is behind them
+	quiet    bool // the search controls are being reset
 	query    string
+	mapAt    string    // path of the folder the map shows
 	opened   bool      // the top folder has been expanded once
 	spaces   time.Time // when drive space was last read
+
+	counted     *scan.Node // folder the legend adds up
+	countedSize int64
 }
 
 func newView(s *session, win fyne.Window) *view {
-	v := &view{s: s, win: win, drives: widget.NewLabel(""), status: widget.NewLabel("")}
-	v.drives.Truncation, v.status.Truncation = fyne.TextTruncateEllipsis, fyne.TextTruncateEllipsis
+	v := &view{s: s, win: win, status: widget.NewLabel(""), matches: widget.NewLabel(""),
+		crumbs: widget.NewLabel(""), about: widget.NewLabel("")}
+	v.status.Truncation, v.matches.Truncation = fyne.TextTruncateEllipsis, fyne.TextTruncateEllipsis
+	v.crumbs.Truncation, v.about.Truncation = fyne.TextTruncateEllipsis, fyne.TextTruncateEllipsis
+	v.crumbs.TextStyle = fyne.TextStyle{Bold: true}
 
 	v.tree = &keyTree{key: v.key}
 	v.tree.Tree = widget.Tree{
@@ -80,7 +111,11 @@ func newView(s *session, win fyne.Window) *view {
 				if s.root.Size > 0 {
 					share = float64(n.Size) / float64(s.root.Size)
 				}
-				o.(*row).show(n, n.Path(), share)
+				label := n.Name
+				if n.Parent != nil {
+					label += "   —   " + n.Parent.Path()
+				}
+				o.(*row).show(n, label, share)
 			}
 		},
 	}
@@ -90,19 +125,43 @@ func newView(s *session, win fyne.Window) *view {
 			v.selected = v.found[i].Path()
 		}
 	}
+
+	v.blocks = newMapView(v)
+	v.legend = container.NewHBox()
+	up := widget.NewButtonWithIcon("Up", theme.MoveUpIcon(), v.zoomOut)
+	v.mapPane = container.NewBorder(
+		container.NewBorder(nil, nil, up, nil, v.crumbs),
+		container.NewVBox(v.about, container.NewHScroll(v.legend)), nil, nil, v.blocks)
 	v.body = container.NewStack(v.tree)
 
-	v.search = widget.NewEntry()
-	v.search.SetPlaceHolder("Search names, then press Enter")
-	v.search.OnSubmitted = func(q string) {
-		if q = strings.TrimSpace(q); q != "" {
-			v.showList(q)
+	v.search = &searchEntry{escape: v.back, down: func() {
+		if v.listing && len(v.found) > 0 {
+			win.Canvas().Focus(v.list)
+			v.list.Select(0)
 		}
-	}
+	}}
+	v.search.ExtendBaseWidget(v.search)
+	v.search.SetPlaceHolder("Search:  holiday .mp4  >1gb")
+	v.search.OnChanged = func(string) { v.apply(typingPause) }
+	v.search.OnSubmitted = func(string) { v.apply(0) }
+	help := widget.NewButtonWithIcon("", theme.HelpIcon(), func() {
+		text := widget.NewLabelWithStyle(scan.SearchHelp, fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
+		dialog.ShowCustom("Searching", "Close", text, win)
+	})
+	v.kind = widget.NewSelect(typeChoices, nil)
+	v.atLeast = widget.NewSelect(sizeChoices, nil)
+	v.kind.SetSelectedIndex(0)
+	v.atLeast.SetSelectedIndex(0)
+	v.kind.OnChanged = func(string) { v.apply(0) }
+	v.atLeast.OnChanged = func(string) { v.apply(0) }
 
 	v.rescan = widget.NewButtonWithIcon("Rescan", theme.ViewRefreshIcon(), s.refresh)
-	largest := widget.NewButtonWithIcon("Largest files", theme.ListIcon(), func() { v.showList("") })
-	back := widget.NewButtonWithIcon("Tree", theme.FolderIcon(), v.showTree)
+	treeButton := widget.NewButtonWithIcon("Tree", theme.FolderIcon(), v.showTree)
+	mapButton := widget.NewButtonWithIcon("Map", theme.GridIcon(), v.showMap)
+	largest := widget.NewButtonWithIcon("Largest files", theme.ListIcon(), func() {
+		v.reset()
+		v.showList("")
+	})
 	v.trash = widget.NewButtonWithIcon("Move to "+remove.BinName, theme.DeleteIcon(), func() { v.askDelete(false) })
 	v.erase = widget.NewButtonWithIcon("Delete for good", theme.CancelIcon(), func() { v.askDelete(true) })
 	v.erase.Importance = widget.DangerImportance
@@ -111,15 +170,24 @@ func newView(s *session, win fyne.Window) *view {
 	sorting.OnChanged = func(string) { s.sortBy(scan.SortKey(sorting.SelectedIndex())) }
 
 	bar := container.NewBorder(nil, nil,
-		container.NewHBox(back, largest, v.rescan, sorting),
-		container.NewHBox(v.trash, v.erase), v.search)
+		container.NewHBox(treeButton, mapButton, largest, v.rescan),
+		container.NewHBox(v.trash, v.erase),
+		container.NewBorder(nil, nil, nil, help, v.search))
+	filters := container.NewBorder(nil, nil,
+		container.NewHBox(v.kind, v.atLeast, widget.NewLabel("Tree order"), sorting), nil, v.matches)
+	tint := canvas.NewHorizontalGradient(color.NRGBA{R: 0x7c, G: 0x3a, B: 0xed, A: 0x50},
+		color.NRGBA{R: 0x06, G: 0xb6, B: 0xd4, A: 0x50})
+	top := container.NewStack(tint, container.NewPadded(container.NewVBox(bar, filters)))
 
-	columns := container.NewBorder(nil, nil, widget.NewLabelWithStyle("Name", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
-		rowColumns(heading("Share of folder"), heading("Size"), heading("Items")))
+	v.columns = container.NewBorder(nil, nil, widget.NewLabelWithStyle("Name", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+		rowColumns(heading("Share"), heading("Size"), heading("Items")))
+	v.drives = container.NewGridWithColumns(1)
 
-	win.SetContent(container.NewBorder(container.NewVBox(bar, v.drives, columns, widget.NewSeparator()), v.status, nil, nil, v.body))
+	v.header = container.NewVBox(top, v.drives, v.columns, widget.NewSeparator())
+	win.SetContent(container.NewBorder(v.header, v.status, nil, nil, v.body))
 	v.shortcuts()
 	s.changed = v.update
+	s.searched = v.results
 	return v
 }
 
@@ -150,7 +218,12 @@ func (v *view) key(k *fyne.KeyEvent) bool {
 	case fyne.KeyF5:
 		v.s.refresh()
 	case fyne.KeyEscape:
-		v.showTree()
+		v.back()
+	case fyne.KeyBackspace:
+		if !v.mapping || v.listing {
+			return false
+		}
+		v.zoomOut()
 	default:
 		return false
 	}
@@ -173,28 +246,63 @@ func (v *view) update() {
 			b.Enable()
 		}
 	}
+	if time.Since(v.spaces) > 2*time.Second {
+		v.spaces = time.Now()
+		v.showDrives()
+	}
 	if s.root == nil {
 		return
 	}
-	if time.Since(v.spaces) > 2*time.Second {
-		v.spaces = time.Now()
-		var parts []string
-		for _, d := range scan.Drives(false) {
-			parts = append(parts, fmt.Sprintf("%s  %s free of %s", d.Root, ui.Size(int64(d.Free)), ui.Size(int64(d.Total))))
-		}
-		v.drives.SetText(strings.Join(parts, "      "))
-	}
-	if v.listing {
-		v.found = scan.Largest(s.root, listLimit, v.query)
+	switch {
+	case v.listing:
+		s.search(v.query, 0)
 		v.list.Refresh()
-		return
-	}
-	v.tree.Refresh()
-	if !v.opened {
-		v.opened = true
-		if top := s.children(""); len(top) == 1 {
-			v.tree.OpenBranch(top[0])
+	case v.mapping:
+		v.drawMap()
+	default:
+		v.tree.Refresh()
+		if !v.opened {
+			v.opened = true
+			if top := s.children(""); len(top) == 1 {
+				v.tree.OpenBranch(top[0])
+			}
 		}
+	}
+}
+
+// showDrives draws how full each drive is.
+func (v *view) showDrives() {
+	var cells []fyne.CanvasObject
+	for _, d := range scan.Drives(false) {
+		if d.Total == 0 {
+			continue
+		}
+		used := float64(d.Total-d.Free) / float64(d.Total)
+		c := rgb(0x22c55e)
+		if used > 0.9 {
+			c = rgb(0xef4444)
+		} else if used > 0.7 {
+			c = rgb(0xf59e0b)
+		}
+		label := widget.NewLabel(fmt.Sprintf("%s   %s free of %s", d.Root, ui.Size(int64(d.Free)), ui.Size(int64(d.Total))))
+		label.Truncation = fyne.TextTruncateEllipsis
+		track := canvas.NewRectangle(color.NRGBA{R: 0x80, G: 0x80, B: 0x80, A: 0x40})
+		fill := canvas.NewRectangle(c)
+		track.CornerRadius, fill.CornerRadius = 4, 4
+		bar := container.New(&share{part: float32(used)}, track, fill)
+		cells = append(cells, container.NewPadded(container.NewVBox(label, bar)))
+	}
+	v.drives.Layout = layout.NewGridLayout(max(1, min(4, len(cells))))
+	v.drives.Objects = cells
+	v.drives.Refresh()
+	v.relayout()
+}
+
+// relayout makes room when something above the results changes height.
+func (v *view) relayout() {
+	v.header.Refresh()
+	if c := v.win.Content(); c != nil {
+		c.Refresh()
 	}
 }
 
@@ -205,27 +313,201 @@ func (v *view) tick() {
 	}
 }
 
-func (v *view) showList(query string) {
+// apply searches for what the box and the filters say now, or leaves the
+// results when they are all empty.
+func (v *view) apply(pause time.Duration) {
+	if v.quiet {
+		return
+	}
+	q := v.search.Text
+	if v.kind.SelectedIndex() > 0 {
+		q += " type:" + v.kind.Selected
+	}
+	if v.atLeast.SelectedIndex() > 0 {
+		q += " " + strings.ReplaceAll(v.atLeast.Selected, " ", "")
+	}
+	if strings.TrimSpace(q) == "" {
+		if v.listing {
+			v.back()
+		}
+		return
+	}
+	v.startList(q, pause)
+}
+
+// reset empties the search box and the filters without searching.
+func (v *view) reset() {
+	v.quiet = true
+	v.search.SetText("")
+	v.kind.SetSelectedIndex(0)
+	v.atLeast.SetSelectedIndex(0)
+	v.quiet = false
+}
+
+func (v *view) showList(query string) { v.startList(query, 0) }
+
+func (v *view) startList(query string, pause time.Duration) {
 	if v.s.root == nil {
 		return
 	}
-	v.listing, v.query, v.selected = true, query, ""
+	v.query, v.selected = query, ""
 	v.list.UnselectAll()
-	v.body.Objects = []fyne.CanvasObject{v.list}
-	v.body.Refresh()
+	if !v.listing {
+		v.listing, v.found = true, nil
+		v.body.Objects = []fyne.CanvasObject{v.list}
+		v.body.Refresh()
+	}
+	v.matches.SetText("Searching…")
+	v.s.search(query, pause)
+}
+
+// results shows what the search found.
+func (v *view) results() {
+	if !v.listing {
+		return
+	}
+	res := v.s.result
+	v.found = res.Nodes
+	v.list.Refresh()
 	v.list.ScrollToTop()
+	text := fmt.Sprintf("%s matches, %s", ui.Count(int64(res.Count)), ui.Size(res.Size))
+	if res.Count == 0 {
+		text = "Nothing matches"
+	} else if res.Count == 1 {
+		text = "1 match, " + ui.Size(res.Size)
+	} else if res.Count > len(res.Nodes) {
+		text += fmt.Sprintf(" · the %d biggest are listed", len(res.Nodes))
+	}
+	if res.Close {
+		text = "No exact match, showing near spellings · " + text
+	}
+	v.matches.SetText(text)
+}
+
+// back leaves the search results for the tree or the map.
+func (v *view) back() {
+	if !v.listing {
+		v.reset()
+		return
+	}
+	v.listing, v.selected = false, ""
+	v.s.stopSearch()
+	v.reset()
+	v.matches.SetText("")
+	v.list.UnselectAll()
+	if v.mapping {
+		v.body.Objects = []fyne.CanvasObject{v.mapPane}
+	} else {
+		v.tree.UnselectAll()
+		v.body.Objects = []fyne.CanvasObject{v.tree}
+	}
+	v.body.Refresh()
 	v.update()
 }
 
 func (v *view) showTree() {
-	if !v.listing {
+	v.mapping = false
+	v.columns.Show()
+	v.relayout()
+	if v.listing {
+		v.back()
 		return
 	}
-	v.listing = false
-	v.search.SetText("")
 	v.body.Objects = []fyne.CanvasObject{v.tree}
 	v.body.Refresh()
 	v.update()
+}
+
+// showMap opens the map on the selected folder, or where it was left.
+func (v *view) showMap() {
+	if v.s.root == nil {
+		return
+	}
+	if n := v.s.node(v.selected); n != nil && !v.mapping {
+		if !n.IsDir() {
+			n = n.Parent
+		}
+		v.mapAt = n.Path()
+	}
+	v.mapping = true
+	v.columns.Hide()
+	v.relayout()
+	if v.listing {
+		v.back()
+		return
+	}
+	v.body.Objects = []fyne.CanvasObject{v.mapPane}
+	v.body.Refresh()
+	v.update()
+}
+
+// mapFolder is the folder the map shows: the one asked for, or the nearest one
+// still there.
+func (v *view) mapFolder() *scan.Node {
+	for p := v.mapAt; p != ""; {
+		if n := v.s.node(p); n != nil && n.IsDir() {
+			return n
+		}
+		up := filepath.Dir(p)
+		if up == p {
+			break
+		}
+		p = up
+	}
+	return v.s.root
+}
+
+func (v *view) drawMap() {
+	n := v.mapFolder()
+	v.mapAt = n.Path()
+	title := v.mapAt
+	if title == "" {
+		title = "All drives"
+	}
+	v.crumbs.SetText(fmt.Sprintf("%s   %s      click to select, double click to open", ui.Clean(title), ui.Size(n.Size)))
+	v.blocks.show(n)
+	if n == v.counted && n.Size == v.countedSize {
+		return
+	}
+	v.counted, v.countedSize = n, n.Size
+	sizes := scan.Breakdown(n)
+	order := make([]scan.Category, 0, scan.Categories)
+	for c := range scan.Categories {
+		if sizes[c] > 0 {
+			order = append(order, c)
+		}
+	}
+	slices.SortFunc(order, func(a, b scan.Category) int { return cmp.Compare(sizes[b], sizes[a]) })
+	v.legend.Objects = nil
+	for _, c := range order {
+		b := widget.NewButtonWithIcon(c.String()+"  "+ui.Size(sizes[c]), swatches[c], func() { v.kind.SetSelected(c.String()) })
+		b.Importance = widget.LowImportance
+		v.legend.Add(b)
+	}
+	v.legend.Refresh()
+}
+
+// describe says what a block on the map is.
+func (v *view) describe(n *scan.Node) {
+	v.about.SetText(fmt.Sprintf("%s   %s", ui.Size(n.Size), ui.Clean(n.Path())))
+}
+
+func (v *view) zoom(n *scan.Node) {
+	if !n.IsDir() || len(n.Children) == 0 {
+		return
+	}
+	v.mapAt, v.selected = n.Path(), ""
+	v.drawMap()
+}
+
+func (v *view) zoomOut() {
+	n := v.mapFolder()
+	if n == nil || n.Parent == nil {
+		return
+	}
+	v.selected = n.Path()
+	v.mapAt = n.Parent.Path()
+	v.drawMap()
 }
 
 // jump shows a path in the tree, opening everything above it.
@@ -243,6 +525,7 @@ func (v *view) jump(path string) {
 		v.tree.OpenBranch(above[i])
 	}
 	v.tree.Select(path)
+	v.selected = path
 	v.tree.ScrollTo(path)
 }
 
@@ -256,7 +539,7 @@ func (v *view) menu(path string, at fyne.Position) {
 		fyne.NewMenuItem("Show in file manager", func() { shell.Reveal(path) }),
 		fyne.NewMenuItem("Copy path", func() { fyne.CurrentApp().Clipboard().SetContent(path) }),
 	}
-	if v.listing {
+	if v.listing || v.mapping {
 		items = append(items, fyne.NewMenuItem("Show in tree", func() { v.jump(path) }))
 	}
 	items = append(items, fyne.NewMenuItemSeparator(),
@@ -351,12 +634,13 @@ type row struct {
 }
 
 func newRow(v *view) *row {
-	r := &row{view: v, check: widget.NewCheck("", nil), icon: widget.NewIcon(theme.FileIcon()),
+	r := &row{view: v, check: widget.NewCheck("", nil), icon: widget.NewIcon(folderIcon),
 		name: widget.NewLabel("template"), size: widget.NewLabel(""), count: widget.NewLabel("")}
 	r.name.Truncation = fyne.TextTruncateEllipsis
 	r.size.Alignment, r.count.Alignment = fyne.TextAlignTrailing, fyne.TextAlignTrailing
-	r.fill = canvas.NewRectangle(color.NRGBA{R: 0x3b, G: 0x82, B: 0xf6, A: 0xff})
-	back := canvas.NewRectangle(color.NRGBA{R: 0x80, G: 0x80, B: 0x80, A: 0x40})
+	r.fill = canvas.NewRectangle(color.Transparent)
+	back := canvas.NewRectangle(color.NRGBA{R: 0x80, G: 0x80, B: 0x80, A: 0x30})
+	r.fill.CornerRadius, back.CornerRadius = 4, 4
 	r.bar = &share{}
 	r.box = container.NewBorder(nil, nil, container.NewHBox(r.check, r.icon),
 		rowColumns(container.New(r.bar, back, r.fill), r.size, r.count), r.name)
@@ -384,10 +668,13 @@ func (r *row) show(n *scan.Node, label string, part float64) {
 	r.name.SetText(name)
 	r.size.SetText(ui.Size(n.Size))
 	if n.IsDir() {
-		r.icon.SetResource(theme.FolderIcon())
+		r.fill.FillColor = heat(part)
+		r.icon.SetResource(folderIcon)
 		r.count.SetText(ui.Count(int64(n.Files) + int64(n.Dirs)))
 	} else {
-		r.icon.SetResource(theme.FileIcon())
+		kind := scan.CategoryOf(n.Name)
+		r.fill.FillColor = categoryColors[kind]
+		r.icon.SetResource(fileIcons[kind])
 		r.count.SetText("")
 	}
 	r.bar.part = float32(part)

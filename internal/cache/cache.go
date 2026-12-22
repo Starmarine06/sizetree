@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"sizetree/internal/scan"
+	"github.com/Starmarine06/sizetree/internal/scan"
 )
 
 // magic changes whenever the format does, so old files are ignored.

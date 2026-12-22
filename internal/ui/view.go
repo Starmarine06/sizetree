@@ -9,8 +9,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
-	"sizetree/internal/remove"
-	"sizetree/internal/scan"
+	"github.com/Starmarine06/sizetree/internal/remove"
+	"github.com/Starmarine06/sizetree/internal/scan"
 )
 
 var (
@@ -249,7 +249,7 @@ const help = `sizetree keys
   → l  Enter      open folder       ← h              close, or go to parent
   s               sort: size, name, items, newest
   f               500 largest files anywhere
-  /               search names, biggest first
+  /               search, biggest first: words .mp4 type:video >1gb older:1y -word
   Enter on a list result shows it in the tree. Esc goes back.
 
   space           mark several      Esc              clear marks

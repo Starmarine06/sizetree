@@ -17,10 +17,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"sizetree/internal/cache"
-	"sizetree/internal/gui"
-	"sizetree/internal/scan"
-	"sizetree/internal/ui"
+	"github.com/Starmarine06/sizetree/internal/cache"
+	"github.com/Starmarine06/sizetree/internal/gui"
+	"github.com/Starmarine06/sizetree/internal/scan"
+	"github.com/Starmarine06/sizetree/internal/ui"
 )
 
 func main() {

@@ -191,36 +191,3 @@ func (n *Node) Sorted(key SortKey) []*Node {
 	})
 	return out
 }
-
-// Largest returns up to limit files under root, biggest first. A non-empty
-// query also includes folders and keeps only names containing it.
-func Largest(root *Node, limit int, query string) []*Node {
-	query = strings.ToLower(query)
-	var found []*Node
-	bigger := func(a, b *Node) int { return cmp.Compare(b.Size, a.Size) }
-	trim := func() {
-		slices.SortFunc(found, bigger)
-		if len(found) > limit {
-			found = found[:limit]
-		}
-	}
-	var walk func(*Node)
-	walk = func(n *Node) {
-		for _, c := range n.Children {
-			match := !c.IsDir()
-			if query != "" {
-				match = strings.Contains(strings.ToLower(c.Name), query)
-			}
-			if match {
-				found = append(found, c)
-				if len(found) >= limit*4 {
-					trim()
-				}
-			}
-			walk(c)
-		}
-	}
-	walk(root)
-	trim()
-	return found
-}

@@ -15,8 +15,9 @@ const Available = true
 // Run opens the window and returns when it is closed.
 func Run(roots []string, cacheFile string, showSaved bool) error {
 	a := app.NewWithID("io.github.sizetree")
+	a.Settings().SetTheme(newTheme())
 	win := a.NewWindow("sizetree")
-	win.Resize(fyne.NewSize(1100, 700))
+	win.Resize(fyne.NewSize(1200, 760))
 
 	s := newSession(roots, cacheFile, showSaved)
 	s.post = fyne.Do

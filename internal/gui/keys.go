@@ -31,3 +31,20 @@ func (l *keyList) TypedKey(e *fyne.KeyEvent) {
 		l.List.TypedKey(e)
 	}
 }
+
+// searchEntry is the search box. Escape empties it and Down goes to the results.
+type searchEntry struct {
+	widget.Entry
+	escape, down func()
+}
+
+func (s *searchEntry) TypedKey(e *fyne.KeyEvent) {
+	switch e.Name {
+	case fyne.KeyEscape:
+		s.escape()
+	case fyne.KeyDown:
+		s.down()
+	default:
+		s.Entry.TypedKey(e)
+	}
+}

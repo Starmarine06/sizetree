@@ -1,4 +1,4 @@
-module sizetree
+module github.com/Starmarine06/sizetree
 
 go 1.27.1
 

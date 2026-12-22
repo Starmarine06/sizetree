@@ -9,9 +9,9 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"sizetree/internal/remove"
-	"sizetree/internal/scan"
-	"sizetree/internal/shell"
+	"github.com/Starmarine06/sizetree/internal/remove"
+	"github.com/Starmarine06/sizetree/internal/scan"
+	"github.com/Starmarine06/sizetree/internal/shell"
 )
 
 type mode int

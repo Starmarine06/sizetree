@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"sizetree/internal/scan"
+	"github.com/Starmarine06/sizetree/internal/scan"
 )
 
 func same(t *testing.T, a, b *scan.Node) {

@@ -8,9 +8,9 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"sizetree/internal/cache"
-	"sizetree/internal/remove"
-	"sizetree/internal/scan"
+	"github.com/Starmarine06/sizetree/internal/cache"
+	"github.com/Starmarine06/sizetree/internal/remove"
+	"github.com/Starmarine06/sizetree/internal/scan"
 )
 
 type cacheLoaded struct {
