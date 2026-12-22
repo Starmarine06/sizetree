@@ -1,0 +1,7 @@
+*.exe
+*.test
+*.out
+*.szt
+/sizetree
+/shots/
+NOTES.md
