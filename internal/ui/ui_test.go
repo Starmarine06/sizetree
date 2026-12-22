@@ -53,8 +53,8 @@ func screen(m Model) string { return ansi.Strip(m.View()) }
 
 func TestBrowseSearchAndDelete(t *testing.T) {
 	dir := t.TempDir()
-	for name, size := range map[string]int{`big\huge.bin`: 2 << 20, `mid\m.bin`: 1 << 20, `tiny.txt`: 4096} {
-		p := filepath.Join(dir, name)
+	for name, size := range map[string]int{"big/huge.bin": 2 << 20, "mid/m.bin": 1 << 20, "tiny.txt": 4096} {
+		p := filepath.Join(dir, filepath.FromSlash(name))
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		os.WriteFile(p, make([]byte, size), 0o644)
 	}
@@ -62,7 +62,8 @@ func TestBrowseSearchAndDelete(t *testing.T) {
 	m = drive(t, m, tea.WindowSizeMsg{Width: 120, Height: 30})
 	m = drive(t, m, begin{})
 	s := screen(m)
-	if !strings.Contains(s, `big\`) || strings.Index(s, `big\`) > strings.Index(s, `mid\`) {
+	big, mid := "big"+string(filepath.Separator), "mid"+string(filepath.Separator)
+	if !strings.Contains(s, big) || strings.Index(s, big) > strings.Index(s, mid) {
 		t.Fatalf("not sorted by size:\n%s", s)
 	}
 	t.Log("\n" + s)
@@ -83,7 +84,7 @@ func TestBrowseSearchAndDelete(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "big")); !os.IsNotExist(err) {
 		t.Fatalf("not deleted: %s", m.status)
 	}
-	if strings.Contains(screen(m), `big\`) || m.root.Size != 1<<20+4096 {
+	if strings.Contains(screen(m), big) || m.root.Size != 1<<20+4096 {
 		t.Fatalf("tree not updated, size %d:\n%s", m.root.Size, screen(m))
 	}
 
