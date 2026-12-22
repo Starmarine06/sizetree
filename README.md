@@ -41,7 +41,7 @@ You need [Go](https://go.dev/dl/) and, for the window, a C compiler.
 |---------|--------------------------|
 | Windows | `winget install BrechtSanders.WinLibs.POSIX.UCRT` |
 | macOS   | `xcode-select --install` |
-| Debian, Ubuntu | `sudo apt install gcc libgl1-mesa-dev xorg-dev libxkbcommon-dev` |
+| Debian, Ubuntu | `sudo apt install gcc libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev` |
 
 ```sh
 git clone https://github.com/Starmarine06/sizetree
