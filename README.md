@@ -55,14 +55,100 @@ With `CGO_ENABLED=0` you get the terminal interface only.
 ## Use
 
 ```sh
-sizetree                 # window, all local drives
-sizetree X:\Games        # one folder
-sizetree -tui            # terminal interface, ? lists the keys
-sizetree -print -depth 2 # print a tree
-sizetree -json           # the same as JSON
-sizetree -network        # include network drives
-sizetree -fresh          # ignore the saved scan
+sizetree            # open the window and scan all local drives
+sizetree X:\Games   # scan one folder (several can be given)
 ```
+
+On Windows, double clicking `sizetree.exe` does the same as the first line. If
+the program is not on your PATH, run it as `.\sizetree` (Windows) or
+`./sizetree` from its folder.
+
+### First run
+
+1. The scan starts by itself and the bottom line shows its progress.
+2. Folders appear biggest first. Open one to see what is inside.
+3. Press **Map** to see the same thing as colored blocks.
+4. Select something and press **Move to Recycle Bin** (or Trash).
+5. Empty the bin to get the space back.
+
+The next start shows the last scan straight away and refreshes it behind your
+back. Until the fresh scan is in, permanent delete is switched off.
+
+### The window
+
+| Button or control | What it does |
+|-------------------|--------------|
+| Tree              | folders and files with their size, share and item count |
+| Map               | blocks sized by space; the legend totals each file type and clicking a type lists it |
+| Largest files     | the 500 biggest files anywhere |
+| Rescan            | read the drives again |
+| Type and size     | narrow a search without typing filters |
+| Tree order        | sort by size, name, items or newest |
+| ?                 | the search syntax |
+
+To delete several things at once, tick their boxes and press a delete button.
+Ticked items win over the highlighted row, and the confirmation lists what will
+go. Right click any item for **Show in file manager**, **Copy path**, **Show in
+tree** (from the map or a search) and delete.
+
+| Key | Action |
+|-----|--------|
+| `Ctrl+F` (`Cmd+F`) | go to the search box |
+| `Down`             | from the search box to the results |
+| `Esc`              | leave the search results |
+| `Delete`           | move to the Recycle Bin or Trash |
+| `Shift+Delete`     | delete for good |
+| `F5`               | rescan |
+| `Backspace`        | up one folder on the map |
+
+### The terminal interface
+
+```sh
+sizetree -tui
+```
+
+| Key | Action |
+|-----|--------|
+| arrows or `h j k l`     | move, open and close folders |
+| `PgUp` `PgDn` `g` `G`   | page up, page down, top, bottom |
+| `s`                     | change the sort order |
+| `f`                     | largest files |
+| `/`                     | search (type, then `Enter`) |
+| `Space`                 | mark several |
+| `d`                     | move to the Recycle Bin or Trash |
+| `D`                     | delete for good |
+| `o`                     | show in the file manager |
+| `r`                     | rescan the selected folder |
+| `e`                     | folders that could not be read |
+| `?`                     | help |
+| `q`                     | quit |
+
+### Reports
+
+`-print` and `-json` write to standard output and delete nothing.
+
+```sh
+sizetree -print -depth 2 -top 10 X:\Games
+sizetree -json -depth 3 -top 0 X:\Games > games.json
+```
+
+| Flag       | Meaning |
+|------------|---------|
+| `-tui`     | terminal interface instead of the window |
+| `-print`   | print a tree and exit |
+| `-json`    | print the tree as JSON and exit |
+| `-depth N` | levels shown by `-print` and `-json` (default 2) |
+| `-top N`   | items per folder for `-print` and `-json` (default 10, 0 = all) |
+| `-network` | include network drives |
+| `-fresh`   | do not show the saved scan while scanning |
+
+Flags go before folder names.
+
+### Saved scans
+
+They live in `sizetree` inside your cache folder (`%LOCALAPPDATA%` on Windows,
+`~/Library/Caches` on macOS, `~/.cache` on Linux). Delete that folder to start
+clean.
 
 ## Safety
 
@@ -89,3 +175,7 @@ sizetree -fresh          # ignore the saved scan
 | `internal/ui`      | the terminal interface                    |
 | `internal/cache`   | the saved scan                            |
 | `internal/shell`   | show in file manager                      |
+
+## License
+
+[MIT](LICENSE)
